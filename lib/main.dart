@@ -92,7 +92,11 @@ class _HomePageState extends State<HomePage> {
 
       final settings = await _messaging.requestPermission();
       if (settings.authorizationStatus == AuthorizationStatus.denied) {
-        setState(() => _fcmError = 'Notification permission denied in browser.');
+        setState(() {
+          _fcmError = kIsWeb
+              ? 'Notification permission denied in browser.'
+              : 'Notification permission denied on device.';
+        });
         return;
       }
 
