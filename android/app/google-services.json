@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "535356785558",
+    "project_id": "yessssirrr-65a7e",
+    "storage_bucket": "yessssirrr-65a7e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:535356785558:android:2fcede0543dfe2b56953b7",
+        "android_client_info": {
+          "package_name": "yessir.google.com"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDZT1Ex7UAGEj773c-Z3zOcJ-BFigJYGu0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
