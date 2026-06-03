@@ -1,38 +1,59 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
+import 'firebase_options.dart';
+import 'firebase_web_config.dart';
+
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.android,
+  );
 }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
-  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
-  runApp(const MyApp());
+
+  if (kIsWeb) {
+    final webConfig = await FirebaseWebConfig.load();
+    await Firebase.initializeApp(options: webConfig.options);
+    runApp(MyApp(webConfig: webConfig));
+  } else {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    FirebaseMessaging.onBackgroundMessage(
+      _firebaseMessagingBackgroundHandler,
+    );
+    runApp(const MyApp());
+  }
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.webConfig});
+
+  final FirebaseWebConfig? webConfig;
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Location & FCM App',
+      title: 'FCM Web Lab',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
       ),
-      home: const HomePage(),
+      home: HomePage(webConfig: webConfig),
     );
   }
 }
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({super.key, this.webConfig});
+
+  final FirebaseWebConfig? webConfig;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -46,6 +67,7 @@ class _HomePageState extends State<HomePage> {
   Position? _position;
   String? _locationError;
   String? _fcmError;
+  String? _setupHint;
 
   @override
   void initState() {
@@ -55,9 +77,29 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _setupFirebaseMessaging() async {
     try {
-      await _messaging.requestPermission();
+      if (kIsWeb) {
+        final config = widget.webConfig;
+        if (config == null || !config.isConfigured) {
+          setState(() {
+            _setupHint = 'Edit assets/firebase_web.json:\n'
+                '1. Firebase Console → Project Settings → Add Web app → copy appId\n'
+                '2. Cloud Messaging → Web Push certificates → copy Key pair (VAPID)\n'
+                '3. Hot restart the app (flutter run -d chrome)';
+          });
+          return;
+        }
+      }
 
-      final token = await _messaging.getToken();
+      final settings = await _messaging.requestPermission();
+      if (settings.authorizationStatus == AuthorizationStatus.denied) {
+        setState(() => _fcmError = 'Notification permission denied in browser.');
+        return;
+      }
+
+      final token = kIsWeb
+          ? await _messaging.getToken(vapidKey: widget.webConfig!.vapidKey)
+          : await _messaging.getToken();
+
       debugPrint('FCM Token: $token');
       setState(() => _fcmToken = token);
 
@@ -67,22 +109,23 @@ class _HomePageState extends State<HomePage> {
       });
 
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+        final title = message.notification?.title ?? 'Notification';
         final body = message.notification?.body ?? message.data.toString();
-        setState(() => _lastNotification = body);
-        debugPrint('Foreground message: ${message.notification?.title}');
+        setState(() => _lastNotification = '$title: $body');
+        debugPrint('Foreground message: $title');
       });
 
       FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+        final title = message.notification?.title ?? 'Notification';
         final body = message.notification?.body ?? message.data.toString();
-        setState(() => _lastNotification = body);
+        setState(() => _lastNotification = '$title: $body');
       });
 
       final initial = await _messaging.getInitialMessage();
       if (initial != null) {
-        setState(() {
-          _lastNotification =
-              initial.notification?.body ?? initial.data.toString();
-        });
+        final title = initial.notification?.title ?? 'Notification';
+        final body = initial.notification?.body ?? initial.data.toString();
+        setState(() => _lastNotification = '$title: $body');
       }
     } catch (e) {
       setState(() => _fcmError = e.toString());
@@ -137,13 +180,28 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        title: const Text('FCM Lab App'),
+        title: Text(kIsWeb ? 'FCM Web Lab' : 'FCM Lab App'),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_setupHint != null) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.amber.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.amber),
+                ),
+                child: Text(
+                  _setupHint!,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             Text(
               'FCM Device Token',
               style: Theme.of(context).textTheme.titleLarge,
@@ -156,7 +214,7 @@ class _HomePageState extends State<HomePage> {
                 _fcmToken!,
                 style: const TextStyle(fontSize: 12),
               )
-            else if (_fcmError == null)
+            else if (_fcmError == null && _setupHint == null)
               const Text('Loading token...'),
             const SizedBox(height: 8),
             FilledButton(
